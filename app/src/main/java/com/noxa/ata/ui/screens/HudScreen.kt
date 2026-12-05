@@ -5,8 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import android.webkit.WebView
-import android.view.ViewGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +30,7 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsNotFixed
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PushPin
@@ -60,7 +59,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.noxa.ata.core.audit.ThermalFlag
 import com.noxa.ata.core.math.GeoCore
 import com.noxa.ata.core.model.ModuleId
@@ -81,6 +79,7 @@ import kotlin.math.sin
 fun HudDashboardScreen(
     state: NoxaUiState,
     viewModel: NoxaViewModel,
+    onOpenMap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = NoxaThemeTokens.colors
@@ -172,7 +171,8 @@ fun HudDashboardScreen(
             GnssTelemetryCard(
                 state = state,
                 onSingleFix = { viewModel.requestSingleGpsFix() },
-                onQuickPin = { viewModel.dropQuickPin("GNSS Nokta Pini") }
+                onQuickPin = { viewModel.dropQuickPin("GNSS Nokta Pini") },
+                onOpenMap = onOpenMap
             )
         }
 
@@ -384,7 +384,8 @@ private fun BannerStrip(borderColor: Color, text: String) {
 private fun GnssTelemetryCard(
     state: NoxaUiState,
     onSingleFix: () -> Unit,
-    onQuickPin: () -> Unit
+    onQuickPin: () -> Unit,
+    onOpenMap: () -> Unit = {}
 ) {
     val colors = NoxaThemeTokens.colors
     val gnss = state.gnss
@@ -451,24 +452,31 @@ private fun GnssTelemetryCard(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-        if (gnss.latitude != null && gnss.longitude != null) {
-            OpenStreetMapView(
-                latitude = gnss.latitude,
-                longitude = gnss.longitude,
-                accuracyMeters = gnss.accuracyMeters
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .background(colors.surfaceElevated, RoundedCornerShape(8.dp))
-                    .border(1.dp, colors.border, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .background(colors.surfaceElevated, RoundedCornerShape(8.dp))
+                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenMap),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    Icons.Default.Map,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(28.dp)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "CANLI HARİTA KONUM FIX BEKLIYOR",
+                    text = "HARITA VE KATMANLAR",
                     style = MaterialTheme.typography.labelLarge,
+                    color = colors.accent
+                )
+                Text(
+                    text = if (gnss.hasFix) primaryCoord else "CANLI KONUM FIX BEKLIYOR",
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
             }
@@ -541,44 +549,6 @@ private fun GnssTelemetryCard(
             }
         }
     }
-}
-
-@Composable
-private fun OpenStreetMapView(
-    latitude: Double,
-    longitude: Double,
-    accuracyMeters: Float?
-) {
-    val radiusDegrees = ((accuracyMeters ?: 50f).toDouble() / 111_000f).coerceIn(0.002, 0.02)
-    val bboxWest = longitude - radiusDegrees
-    val bboxEast = longitude + radiusDegrees
-    val bboxSouth = latitude - radiusDegrees
-    val bboxNorth = latitude + radiusDegrees
-    val url = "https://www.openstreetmap.org/export/embed.html" +
-        "?bbox=$bboxWest,$bboxSouth,$bboxEast,$bboxNorth" +
-        "&layer=mapnik&marker=$latitude,$longitude"
-
-    AndroidView(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(220.dp)
-            .border(1.dp, NoxaThemeTokens.colors.border, RoundedCornerShape(8.dp)),
-        factory = { context ->
-            WebView(context).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                settings.javaScriptEnabled = false
-                settings.domStorageEnabled = false
-                isNestedScrollingEnabled = true
-                loadUrl(url)
-            }
-        },
-        update = { webView ->
-            webView.loadUrl(url)
-        }
-    )
 }
 
 @Composable

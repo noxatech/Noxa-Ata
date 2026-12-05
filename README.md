@@ -14,6 +14,8 @@ Donanım/Android sürümüne bağlı özellikler uygulama içinde ayrıca raporl
   `app/src/main/res/drawable-nodpi/noxa_app_logo.png` kaynağına alınır.
 
 Uygulama internet bağlantısı olmadan kullanılacak şekilde tasarlanmıştır.
+Harita katmanı osmdroid tile önbelleğini kullanır; önce çevrim içi açılan
+bölgeler daha sonra çevrim dışı kullanılabilir.
 Konum, telefon, kamera ve sensör erişimleri Android izinlerine ve cihaz
 donanımına bağlıdır; Android'in sağlamadığı/root veya harici donanım isteyen
 özellikler uygulama içindeki yetenek sınırları olarak değerlendirilmelidir.

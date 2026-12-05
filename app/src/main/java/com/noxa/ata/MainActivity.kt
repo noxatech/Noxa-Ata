@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -83,6 +84,7 @@ import com.noxa.ata.ui.NoxaViewModel
 import com.noxa.ata.ui.UiOneShotEvent
 import com.noxa.ata.ui.screens.ControlCenterScreen
 import com.noxa.ata.ui.screens.HudDashboardScreen
+import com.noxa.ata.ui.screens.MapScreen
 import com.noxa.ata.ui.screens.TacticalCard
 import com.noxa.ata.ui.screens.TelemetryGridRow
 import com.noxa.ata.ui.screens.ToolsScreen
@@ -95,6 +97,7 @@ import java.util.TimeZone
 
 private enum class MainNavTab(val label: String, val icon: ImageVector) {
     HUD("HUD", Icons.Default.Explore),
+    MAP("HARİTA", Icons.Default.Map),
     TOOLS("ARAÇLAR", Icons.Default.Build),
     CONTROL("KONTROL", Icons.Default.Tune),
     AUDIT("DENETİM", Icons.Default.VerifiedUser)
@@ -354,6 +357,12 @@ private fun NoxaRootScaffold(
                     ) {
                         when (selectedTab) {
                             MainNavTab.HUD -> HudDashboardScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                onOpenMap = { selectedTab = MainNavTab.MAP },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            MainNavTab.MAP -> MapScreen(
                                 state = state,
                                 viewModel = viewModel,
                                 modifier = Modifier.fillMaxSize()
