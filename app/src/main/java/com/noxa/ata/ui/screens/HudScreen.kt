@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import android.webkit.WebView
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.noxa.ata.core.audit.ThermalFlag
 import com.noxa.ata.core.math.GeoCore
 import com.noxa.ata.core.model.ModuleId
@@ -447,6 +450,30 @@ private fun GnssTelemetryCard(
             }
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+        if (gnss.latitude != null && gnss.longitude != null) {
+            OpenStreetMapView(
+                latitude = gnss.latitude,
+                longitude = gnss.longitude,
+                accuracyMeters = gnss.accuracyMeters
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .background(colors.surfaceElevated, RoundedCornerShape(8.dp))
+                    .border(1.dp, colors.border, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "CANLI HARİTA KONUM FIX BEKLIYOR",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
         HorizontalDivider(color = colors.border)
         Spacer(modifier = Modifier.height(8.dp))
@@ -514,6 +541,44 @@ private fun GnssTelemetryCard(
             }
         }
     }
+}
+
+@Composable
+private fun OpenStreetMapView(
+    latitude: Double,
+    longitude: Double,
+    accuracyMeters: Float?
+) {
+    val radiusDegrees = ((accuracyMeters ?: 50f).toDouble() / 111_000f).coerceIn(0.002, 0.02)
+    val bboxWest = longitude - radiusDegrees
+    val bboxEast = longitude + radiusDegrees
+    val bboxSouth = latitude - radiusDegrees
+    val bboxNorth = latitude + radiusDegrees
+    val url = "https://www.openstreetmap.org/export/embed.html" +
+        "?bbox=$bboxWest,$bboxSouth,$bboxEast,$bboxNorth" +
+        "&layer=mapnik&marker=$latitude,$longitude"
+
+    AndroidView(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .border(1.dp, NoxaThemeTokens.colors.border, RoundedCornerShape(8.dp)),
+        factory = { context ->
+            WebView(context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                settings.javaScriptEnabled = false
+                settings.domStorageEnabled = false
+                isNestedScrollingEnabled = true
+                loadUrl(url)
+            }
+        },
+        update = { webView ->
+            webView.loadUrl(url)
+        }
+    )
 }
 
 @Composable

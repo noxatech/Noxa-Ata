@@ -1,11 +1,13 @@
 package com.noxa.ata
 
 import android.content.Intent
+import android.Manifest
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,11 +118,19 @@ class MainActivity : ComponentActivity() {
         val granted = results.values.count { it }
         val total = results.size
         if (total > 0) {
-            Toast.makeText(
-                this,
-                "İzin sonucu: $granted/$total onaylandı",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (results[Manifest.permission.SEND_SMS] == false) {
+                Toast.makeText(
+                    this,
+                    "SMS izni verilmedi. Cihaz ayarları veya Play Protect siyaseti bunu engelliyor olabilir. Ayrıntı için Sistem İzin Ekranı’nı kullanın.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    this,
+                    "İzin sonucu: $granted/$total onaylandı",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -133,6 +143,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         setContent {
