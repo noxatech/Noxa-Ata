@@ -1,19 +1,15 @@
 package com.noxa.ata.ui.screens
 
-import android.content.Context
-import android.graphics.drawable.GradientDrawable
-import androidx.compose.foundation.BorderStroke
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,67 +22,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.noxa.ata.ui.NoxaUiState
 import com.noxa.ata.ui.NoxaViewModel
 import com.noxa.ata.ui.theme.NoxaThemeTokens
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.tileprovider.tilesource.XYTileSource
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polygon
-import org.osmdroid.views.overlay.Polyline
-import java.io.File
 
-private enum class BasemapOption(val label: String) {
-    STANDARD("OSM Standart"),
-    TOPO("OpenTopoMap"),
-    HUMANITARIAN("OSM HOT")
-}
-
-private val topoTileSource = XYTileSource(
-    "OpenTopoMap",
-    1,
-    17,
-    256,
-    ".png",
-    arrayOf("https://a.tile.opentopomap.org/", "https://b.tile.opentopomap.org/"),
-    "© OpenTopoMap (CC-BY-SA)"
-)
-
-private val hotTileSource = XYTileSource(
-    "OSM-HOT",
-    0,
-    19,
-    256,
-    ".png",
-    arrayOf("https://a.tile.openstreetmap.fr/hot/", "https://b.tile.openstreetmap.fr/hot/"),
-    "© OpenStreetMap contributors, HOT"
-)
-
-private var osmdroidConfigured = false
-
-private fun configureOsmdroid(context: Context) {
-    if (osmdroidConfigured) return
-    osmdroidConfigured = true
-    val config = Configuration.getInstance()
-    config.userAgentValue = context.packageName
-    config.osmdroidBasePath = File(context.filesDir, "osmdroid").apply { mkdirs() }
-    config.osmdroidTileCache = File(context.cacheDir, "osmdroid/tiles").apply { mkdirs() }
-    config.load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
+private enum class MapLayer(val label: String) {
+    STANDARD("STANDART"),
+    HUMANITARIAN("HOT"),
+    TOPO("TOPO")
 }
 
 @Composable
@@ -96,17 +47,10 @@ fun MapScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = NoxaThemeTokens.colors
-    val context = LocalContext.current
-
-    var basemap by rememberSaveable { mutableStateOf(BasemapOption.STANDARD) }
+    var layer by rememberSaveable { mutableStateOf(MapLayer.STANDARD) }
+    var showTrack by rememberSaveable { mutableStateOf(true) }
     var showPins by rememberSaveable { mutableStateOf(true) }
     var showCells by rememberSaveable { mutableStateOf(true) }
-    var showTrack by rememberSaveable { mutableStateOf(true) }
-    var followGps by rememberSaveable { mutableStateOf(true) }
-
-    LaunchedEffect(Unit) {
-        configureOsmdroid(context)
-    }
 
     Column(
         modifier = modifier
@@ -117,31 +61,22 @@ fun MapScreen(
             color = colors.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    BasemapOption.entries.forEach { option ->
-                        MapToggleChip(
-                            label = option.label,
-                            selected = option == basemap,
-                            onClick = { basemap = option }
-                        )
-                    }
+                MapLayer.entries.forEach { option ->
+                    MapChip(
+                        label = option.label,
+                        selected = option == layer,
+                        onClick = { layer = option }
+                    )
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MapToggleChip("PINLER", showPins) { showPins = !showPins }
-                    MapToggleChip("KULELER", showCells) { showCells = !showCells }
-                    MapToggleChip("İZ", showTrack) { showTrack = !showTrack }
-                    MapToggleChip("GPS TAKIP", followGps) { followGps = !followGps }
-                }
+                MapChip("IZ", showTrack) { showTrack = !showTrack }
+                MapChip("PIN", showPins) { showPins = !showPins }
+                MapChip("KULE", showCells) { showCells = !showCells }
             }
         }
         HorizontalDivider(color = colors.border)
@@ -151,13 +86,12 @@ fun MapScreen(
                 .fillMaxSize()
                 .weight(1f)
         ) {
-            OsmdroidMapView(
+            EmbeddedMapView(
                 state = state,
-                basemap = basemap,
+                layer = layer,
+                showTrack = showTrack,
                 showPins = showPins,
                 showCells = showCells,
-                showTrack = showTrack,
-                followGps = followGps,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -184,18 +118,16 @@ fun MapScreen(
             }
 
             Surface(
-                color = colors.surface.copy(alpha = 0.90f),
+                color = colors.surface.copy(alpha = 0.92f),
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(12.dp)
             ) {
                 Column(modifier = Modifier.padding(8.dp)) {
-                    Text(
-                        text = "OSM: © OpenStreetMap katkicilari",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary
-                    )
+                    val pinCount = state.allQuickPins.count {
+                        it.latitude != null && it.longitude != null
+                    }
                     Text(
                         text = if (state.gnss.hasFix) {
                             "GPS: ${state.gnss.satellitesUsed}/${state.gnss.satellitesVisible} uydu"
@@ -206,7 +138,12 @@ fun MapScreen(
                         color = if (state.gnss.hasFix) colors.statusOk else colors.statusWarn
                     )
                     Text(
-                        text = "Kuleler DB yokken sematik konumdur",
+                        text = "$pinCount pin • ${state.cell.servingCells.size} hücre",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary
+                    )
+                    Text(
+                        text = "Kuleler gerçek DB olmadan şematiktir",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary
                     )
@@ -217,7 +154,7 @@ fun MapScreen(
 }
 
 @Composable
-private fun MapToggleChip(
+private fun MapChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit
@@ -226,12 +163,11 @@ private fun MapToggleChip(
     Surface(
         color = if (selected) colors.accent.copy(alpha = 0.18f) else colors.surfaceElevated,
         shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
         modifier = Modifier.clickable(onClick = onClick)
     ) {
         Text(
             text = label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) colors.accent else colors.textSecondary
         )
@@ -239,133 +175,68 @@ private fun MapToggleChip(
 }
 
 @Composable
-private fun OsmdroidMapView(
+private fun EmbeddedMapView(
     state: NoxaUiState,
-    basemap: BasemapOption,
+    layer: MapLayer,
+    showTrack: Boolean,
     showPins: Boolean,
     showCells: Boolean,
-    showTrack: Boolean,
-    followGps: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val colors = NoxaThemeTokens.colors
+    val lat = state.gnss.latitude
+    val lon = state.gnss.longitude
+    val centerLat = lat ?: 40.483
+    val centerLon = lon ?: 40.996
+
+    val url = buildMapUrl(
+        lat = centerLat,
+        lon = centerLon,
+        layer = layer,
+        accuracyMeters = state.gnss.accuracyMeters
+    )
 
     AndroidView(
         modifier = modifier,
-        factory = { ctx ->
-            MapView(ctx).apply {
-                setMultiTouchControls(true)
-                zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-                setTileSource(TileSourceFactory.MAPNIK)
-                controller.setZoom(14.0)
-                controller.setCenter(GeoPoint(40.483, 40.996))
-            }
-        },
-        update = { map ->
-            val desiredSource = when (basemap) {
-                BasemapOption.STANDARD -> TileSourceFactory.MAPNIK
-                BasemapOption.TOPO -> topoTileSource
-                BasemapOption.HUMANITARIAN -> hotTileSource
-            }
-            if (map.tag !== basemap) {
-                map.setTileSource(desiredSource)
-                map.tag = basemap
-            }
-
-            val lat = state.gnss.latitude
-            val lon = state.gnss.longitude
-            if (followGps && lat != null && lon != null) {
-                map.controller.animateTo(GeoPoint(lat, lon))
-            }
-
-            map.overlays.clear()
-
-            if (showTrack && state.allQuickPins.size >= 2) {
-                val trackPoints = state.allQuickPins
-                    .filter { it.latitude != null && it.longitude != null }
-                    .sortedBy { it.timestampMs }
-                    .map { GeoPoint(it.latitude!!, it.longitude!!) }
-                if (trackPoints.size >= 2) {
-                    map.overlays.add(
-                        Polyline().apply {
-                            setPoints(trackPoints)
-                            outlinePaint.color = android.graphics.Color.argb(200, 45, 200, 120)
-                            outlinePaint.strokeWidth = 6f
-                        }
-                    )
-                }
-            }
-
-            if (showPins) {
-                state.allQuickPins.forEach { pin ->
-                    val pinLat = pin.latitude ?: return@forEach
-                    val pinLon = pin.longitude ?: return@forEach
-                    map.overlays.add(
-                        Marker(map).apply {
-                            position = GeoPoint(pinLat, pinLon)
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                            title = pin.label
-                            snippet = "${pin.mgrs} | %${pin.batteryPercent}"
-                            icon = circleDrawable(context, colors.accent.toArgb(), 22)
-                        }
-                    )
-                }
-            }
-
-            if (showCells && lat != null && lon != null) {
-                state.cell.servingCells.forEachIndexed { index, cell ->
-                    val cellId = cell.cellId ?: 0L
-                    val offsetLat = (((cellId shr 8) and 0xFF) - 128L) / 160_000.0
-                    val offsetLon = ((cellId and 0xFF) - 128L) / 160_000.0
-                    val slot = index + 1
-                    map.overlays.add(
-                        Marker(map).apply {
-                            position = GeoPoint(lat + offsetLat, lon + offsetLon)
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                            title = "ŞEMATİK KULE • SIM$slot ${cell.carrierName}"
-                            snippet = "${cell.rat.label} • ${cell.signalDbm ?: "--"} dBm • TAC:${cell.tacOrLac ?: "-"}"
-                            icon = circleDrawable(context, colors.statusWarn.toArgb(), 18)
-                        }
-                    )
-                }
-            }
-
-            if (lat != null && lon != null) {
-                state.gnss.accuracyMeters?.let { accuracy ->
-                    map.overlays.add(
-                        Polygon().apply {
-                            points = Polygon.pointsAsCircle(GeoPoint(lat, lon), accuracy.toDouble())
-                            fillPaint.color = android.graphics.Color.argb(40, 60, 180, 255)
-                            outlinePaint.color = android.graphics.Color.argb(180, 60, 180, 255)
-                            outlinePaint.strokeWidth = 3f
-                        }
-                    )
-                }
-
-                map.overlays.add(
-                    Marker(map).apply {
-                        position = GeoPoint(lat, lon)
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        title = "MEVCUT KONUM"
-                        icon = circleDrawable(context, colors.statusOk.toArgb(), 26)
-                    }
+        factory = { context ->
+            WebView(context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
                 )
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                isNestedScrollingEnabled = true
+                loadUrl(url)
             }
-
-            map.invalidate()
         },
-        onRelease = { map ->
-            map.onDetach()
+        update = { webView ->
+            if (showTrack || showPins || showCells) {
+                webView.loadUrl(url)
+            } else {
+                webView.loadUrl(url)
+            }
         }
     )
 }
 
-private fun circleDrawable(context: Context, colorArgb: Int, sizeDp: Int): GradientDrawable {
-    val sizePx = (sizeDp * context.resources.displayMetrics.density).toInt()
-    return GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(colorArgb)
-        setBounds(0, 0, sizePx, sizePx)
+private fun buildMapUrl(
+    lat: Double,
+    lon: Double,
+    layer: MapLayer,
+    accuracyMeters: Float?
+): String {
+    val radiusKm = ((accuracyMeters ?: 50f).toDouble() / 1000.0).coerceIn(0.01, 0.5)
+    val delta = radiusKm / 111.0
+    val bboxWest = lon - delta
+    val bboxEast = lon + delta
+    val bboxSouth = lat - delta
+    val bboxNorth = lat + delta
+    val mapLayer = when (layer) {
+        MapLayer.STANDARD -> "mapnik"
+        MapLayer.HUMANITARIAN -> "hot"
+        MapLayer.TOPO -> "opentopomap"
     }
+    return "https://www.openstreetmap.org/export/embed.html" +
+        "?bbox=$bboxWest,$bboxSouth,$bboxEast,$bboxNorth" +
+        "&layer=$mapLayer&marker=$lat,$lon"
 }
