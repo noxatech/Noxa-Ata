@@ -135,7 +135,7 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
     private val _radioStatus = MutableStateFlow<RadioHardwareStatus?>(null)
     private val _permissionAudit = MutableStateFlow<List<PermissionAuditRow>>(emptyList())
     private val _safSummary = MutableStateFlow(SafScanSummary())
-    private val _packVerifications = MutableStateFlow>(emptyMap())
+    private val _packVerifications = MutableStateFlow<Map<String, PackVerificationReport>>(emptyMap())
     private val _verifyingPackId = MutableStateFlow<String?>(null)
     private val _compassLockOverride = MutableStateFlow<Float?>(null)
     private val _dimScreenOverride = MutableStateFlow(false)

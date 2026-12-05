@@ -8,8 +8,8 @@ Donanım/Android sürümüne bağlı özellikler uygulama içinde ayrıca raporl
 
 - Android Studio, JDK 17 ve Android SDK 35 gerekir.
 - Android Studio'dan kök projeyi açıp `app` yapılandırmasını çalıştırın.
-- CI, `main` dalına gönderimlerde debug, `v*` etiketlerinde varsayılan olarak
-  release APK üretir; workflow_dispatch ile varyant seçilebilir.
+- CI derlemeleri yalnızca Actions sekmesindeki **Run workflow** düğmesiyle
+  manuel olarak başlatılır; workflow_dispatch ile varyant seçilebilir.
 - Uygulama ve başlatıcı simgesi, kökteki `noxaapplogo.png` dosyasından
   `app/src/main/res/drawable-nodpi/noxa_app_logo.png` kaynağına alınır.
 

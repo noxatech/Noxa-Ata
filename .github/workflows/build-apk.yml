@@ -12,11 +12,6 @@ on:
           - debug
           - release
           - both
-  push:
-    branches:
-      - main
-    tags:
-      - "v*"
 
 permissions:
   contents: write
