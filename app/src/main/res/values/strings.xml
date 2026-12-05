@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NOXA_ATA</string>
+
+    <!-- NoxaEngineService Bildirim Kanalları -->
+    <string name="channel_engine_name">NOXA_ATA Saha Motoru</string>
+    <string name="channel_engine_desc">Aktif sensör, GPS, kapsama kaydı ve pil sıcaklığı şeffaflık bildirimi</string>
+    <string name="channel_alert_name">NOXA_ATA Kritik Uyarılar</string>
+    <string name="channel_alert_desc">Termal pil zarfı, GNSS parazit, ölü adam sayacı ve sistem uyarıları</string>
+
+    <!-- Kilit Ekranı Bildirim Aksiyonları -->
+    <string name="action_quick_pin">Hızlı Pin Kaydet</string>
+    <string name="action_kill_switch">KILL SWITCH</string>
+    <string name="notif_engine_idle">NOXA_ATA beklemede</string>
+</resources>

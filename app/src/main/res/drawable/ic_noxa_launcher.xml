@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Arka plan -->
+    <path
+        android:fillColor="#0B0E11"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+
+    <!-- Dış taktik halka -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,16 A38,38 0 1,0 54,92 A38,38 0 1,0 54,16 Z"
+        android:strokeColor="#22323F"
+        android:strokeWidth="2" />
+
+    <!-- Ana yön nişangah çizgileri (G / B / D) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,88 L54,98 M10,54 L20,54 M88,54 L98,54"
+        android:strokeColor="#4A6070"
+        android:strokeLineCap="square"
+        android:strokeWidth="2" />
+
+    <!-- Kuzey yön işareti -->
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M54,11 L58.5,20 L49.5,20 Z" />
+
+    <!-- İç taktik altıgen kalkan -->
+    <path
+        android:fillColor="#131B22"
+        android:pathData="M54,26 L78,40 L78,68 L54,82 L30,68 L30,40 Z"
+        android:strokeColor="#00E676"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="2.4" />
+
+    <!-- NOXA 'N' amblemi -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42,67 L42,41 L66,67 L66,41"
+        android:strokeColor="#E8F5E9"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="4.4" />
+
+    <!-- Merkez hedef noktası -->
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M54,51.5 A2.5,2.5 0 1,0 54,56.5 A2.5,2.5 0 1,0 54,51.5 Z" />
+
+</vector>
