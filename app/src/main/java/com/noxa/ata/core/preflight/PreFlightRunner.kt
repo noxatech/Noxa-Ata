@@ -1,4 +1,4 @@
-package com.noxa.ata.preflight
+package com.noxa.ata.core.preflight
 
 import com.noxa.ata.core.audit.HardwareReport
 import com.noxa.ata.core.audit.KeystoreSecurityLevel
