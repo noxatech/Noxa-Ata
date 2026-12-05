@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -137,10 +137,10 @@ fun MapScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    MapToggleChip("PINLER", showPins) { showPins = it }
-                    MapToggleChip("KULELER", showCells) { showCells = it }
-                    MapToggleChip("İZ", showTrack) { showTrack = it }
-                    MapToggleChip("GPS TAKIP", followGps) { followGps = it }
+                    MapToggleChip("PINLER", showPins) { showPins = !showPins }
+                    MapToggleChip("KULELER", showCells) { showCells = !showCells }
+                    MapToggleChip("İZ", showTrack) { showTrack = !showTrack }
+                    MapToggleChip("GPS TAKIP", followGps) { followGps = !followGps }
                 }
             }
         }
@@ -220,14 +220,14 @@ fun MapScreen(
 private fun MapToggleChip(
     label: String,
     selected: Boolean,
-    onClick: (Boolean) -> Unit
+    onClick: () -> Unit
 ) {
     val colors = NoxaThemeTokens.colors
     Surface(
         color = if (selected) colors.accent.copy(alpha = 0.18f) else colors.surfaceElevated,
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
-        modifier = Modifier.clickable { onClick(!selected) }
+        modifier = Modifier.clickable(onClick = onClick)
     ) {
         Text(
             text = label,
