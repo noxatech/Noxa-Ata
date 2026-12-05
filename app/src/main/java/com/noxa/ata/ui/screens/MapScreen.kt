@@ -268,8 +268,9 @@ private fun OsmdroidMapView(
                 BasemapOption.TOPO -> topoTileSource
                 BasemapOption.HUMANITARIAN -> hotTileSource
             }
-            if (map.tileProvider.tileSource.name != desiredSource.name) {
+            if (map.tag !== basemap) {
                 map.setTileSource(desiredSource)
+                map.tag = basemap
             }
 
             val lat = state.gnss.latitude
