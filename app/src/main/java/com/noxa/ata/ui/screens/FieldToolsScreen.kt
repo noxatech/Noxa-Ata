@@ -22,10 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import com.noxa.ata.core.math.GeoCore
 import com.noxa.ata.core.math.GeoPoint
 import com.noxa.ata.core.math.ResectionResult
+import com.noxa.ata.core.model.FieldProtocolCatalog
+import com.noxa.ata.engine.SirenMode
 import com.noxa.ata.ui.NoxaUiState
 import com.noxa.ata.ui.NoxaViewModel
 import com.noxa.ata.ui.theme.NoxaThemeTokens
@@ -64,6 +72,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 private enum class ToolCategory(val label: String) {
+    RESCUE("KURTARMA"),
     GEO_NAV("GEO / NAV"),
     METEO("METEO / GÖK"),
     COMINT("COMINT"),
@@ -124,6 +133,13 @@ fun ToolsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             when (selectedCategory) {
+                ToolCategory.RESCUE -> {
+                    item { AcousticSirenAndStormCard(viewModel = viewModel) }
+                    item { SafetyShieldCard(viewModel = viewModel) }
+                    item { IncomingCoordinateTargetCard(viewModel = viewModel) }
+                    item { FieldProtocolsListCard() }
+                }
+
                 ToolCategory.GEO_NAV -> {
                     item { CoordinateConverterCard(state = state, viewModel = viewModel) }
                     item { ResectionCalculatorCard(state = state) }
@@ -1004,4 +1020,272 @@ internal fun TacticalTextField(
         ),
         modifier = modifier
     )
+}
+
+@Composable
+private fun AcousticSirenAndStormCard(viewModel: NoxaViewModel) {
+    val colors = NoxaThemeTokens.colors
+    val acoustic by viewModel.acousticState.collectAsState()
+
+    TacticalCard(
+        title = "AKUSTİK KURTARMA SİRENİ & FIRTINA ÖLÇER",
+        trailingBadge = if (acoustic.sirenMode != SirenMode.OFF) "ÇALIYOR" else "HAZIR",
+        badgeColor = if (acoustic.sirenMode != SirenMode.OFF) colors.statusDanger else colors.statusOk
+    ) {
+        if (acoustic.sirenMode != SirenMode.OFF) {
+            Button(
+                onClick = { viewModel.stopRescueSiren() },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.statusDanger, contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.VolumeOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("SİRENİ DURDUR", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { viewModel.startRescueSiren(SirenMode.SOS_WHISTLE) },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.statusDanger, contentColor = Color.White),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("SOS DÜDÜK", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = { viewModel.startRescueSiren(SirenMode.RESCUE_SWEEP) },
+                    border = BorderStroke(1.dp, colors.statusWarn),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("KURTARMA SİRENİ", color = colors.statusWarn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(color = colors.border)
+        Spacer(modifier = Modifier.height(8.dp))
+        Text("Yıldırım / fırtına mesafe ölçümü", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { viewModel.markLightningFlash() },
+                border = BorderStroke(1.dp, colors.statusWarn),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = colors.statusWarn, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("ŞİMŞEK ÇAKTI", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Button(
+                onClick = { viewModel.markThunderHeard() },
+                enabled = acoustic.lightningWaitingForThunder,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.background),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("GÖK GÜRLEDİ", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        acoustic.lastStormDistanceMeters?.let { distance ->
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "Yaklaşık %.2f km (%.1f sn) — %s",
+                    distance / 1000.0,
+                    acoustic.lastStormElapsedSec ?: 0.0,
+                    acoustic.stormTrendNote.orEmpty()
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (distance < 3000.0) colors.statusDanger else colors.statusInfo
+            )
+        }
+        Text(
+            "Bu ölçüm yaklaşık mesafedir; güvenli kapalı alan ve resmi uyarıları önceliklendirin.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary
+        )
+    }
+}
+
+@Composable
+private fun SafetyShieldCard(viewModel: NoxaViewModel) {
+    val colors = NoxaThemeTokens.colors
+    val safety by viewModel.safetyState.collectAsState()
+
+    TacticalCard(
+        title = "GÜVENLİK KALKANI",
+        trailingBadge = if (safety.deadManArmed || safety.impactDetectionArmed) "AKTİF" else "PASİF",
+        badgeColor = if (safety.deadManArmed || safety.impactDetectionArmed) colors.statusOk else colors.textSecondary
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Darbe algılama (isteğe bağlı)", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                Text(
+                    "Darbe ve hareketsizlik algılanırsa iptal edilebilir geri sayım başlatır.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary
+                )
+            }
+            Switch(
+                checked = safety.impactDetectionArmed,
+                onCheckedChange = { viewModel.toggleImpactDetection(it) },
+                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(color = colors.border)
+        Spacer(modifier = Modifier.height(8.dp))
+        if (safety.deadManArmed) {
+            val minutes = safety.deadManRemainingSec / 60
+            val seconds = safety.deadManRemainingSec % 60
+            Text(
+                text = String.format(Locale.US, "Geri bildirim süresi: %02d:%02d", minutes, seconds),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.statusWarn
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { viewModel.checkInDeadMan(60) },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.statusOk, contentColor = colors.background),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("İYİYİM (+60 DK)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = { viewModel.disarmDeadMan() },
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("KAPAT", maxLines = 1)
+                }
+            }
+        } else {
+            Text(
+                "Ölü Adam sayacı (süre dolunca iptal geri sayımı başlar):",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(30, 60, 180).forEach { minutes ->
+                    OutlinedButton(
+                        onClick = { viewModel.armDeadMan(minutes) },
+                        border = BorderStroke(1.dp, colors.accent),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Shield, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("$minutes DK", color = colors.accent, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { viewModel.clearVolatileFieldCaches() },
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("SİNYAL VE İZ ÖNBELLEĞİNİ TEMİZLE", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun IncomingCoordinateTargetCard(viewModel: NoxaViewModel) {
+    val colors = NoxaThemeTokens.colors
+    var smsInput by rememberSaveable { mutableStateOf("") }
+    val extracted = remember(smsInput) { GeoCore.extractGeoPointFromMessage(smsInput) }
+
+    TacticalCard(
+        title = "KOORDİNATI PUSULAYA KİLİTLE",
+        trailingBadge = if (extracted != null) "ÇÖZÜLDÜ" else "YAPIŞTIR",
+        badgeColor = if (extracted != null) colors.statusOk else colors.textSecondary
+    ) {
+        TacticalTextField(
+            value = smsInput,
+            onValueChange = { smsInput = it },
+            label = "Mesaj veya enlem, boylam yapıştır",
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (extracted != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Koordinat: ${GeoCore.toMgrs(extracted.lat, extracted.lon, 4)} " +
+                    "(${String.format(Locale.US, "%.5f, %.5f", extracted.lat, extracted.lon)})",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.statusOk
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+                onClick = { viewModel.setCustomCompassTarget("Mesaj hedefi", extracted.lat, extracted.lon) },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.background),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("PUSULAYA HEDEF OLARAK KİLİTLE", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FieldProtocolsListCard() {
+    val colors = NoxaThemeTokens.colors
+    var expandedCode by rememberSaveable { mutableStateOf("SOĞUK") }
+
+    TacticalCard(
+        title = "ÇEVRİMDIŞI SAHA BAŞVURU KARTLARI",
+        trailingBadge = "${FieldProtocolCatalog.cards.size} KART",
+        badgeColor = colors.statusInfo
+    ) {
+        FieldProtocolCatalog.cards.forEachIndexed { index, card ->
+            val expanded = expandedCode == card.code
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expandedCode = if (expanded) "" else card.code }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "[${card.code}] ${card.title}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.accent,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(if (expanded) "▲" else "▼", color = colors.textSecondary)
+            }
+            if (expanded) {
+                card.bullets.forEach { bullet ->
+                    Text(
+                        text = "• $bullet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
+                }
+            }
+            if (index < FieldProtocolCatalog.cards.lastIndex) {
+                HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 6.dp))
+            }
+        }
+        Text(
+            "Bilgilendirme amaçlıdır; acil durumda 112 ve yetkili ekiplerin talimatlarını izleyin.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary
+        )
+    }
 }

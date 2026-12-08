@@ -8,6 +8,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.telephony.SmsManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -38,8 +41,17 @@ import com.noxa.ata.core.packs.SafScanSummary
 import com.noxa.ata.core.preflight.PreFlightReport
 import com.noxa.ata.core.preflight.PreFlightRunner
 import com.noxa.ata.engine.CompassSensorEngine
+import com.noxa.ata.engine.AcousticRescueEngine
+import com.noxa.ata.engine.AcousticRescueSnapshot
+import com.noxa.ata.engine.BacktrackEngine
+import com.noxa.ata.engine.BacktrackSnapshot
 import com.noxa.ata.engine.GnssEngine
 import com.noxa.ata.engine.GnssSnapshot
+import com.noxa.ata.engine.SafetyWatchdogEngine
+import com.noxa.ata.engine.SafetyWatchdogSnapshot
+import com.noxa.ata.engine.SignalGuidanceSnapshot
+import com.noxa.ata.engine.SignalHunterEngine
+import com.noxa.ata.engine.SirenMode
 import com.noxa.ata.engine.SensorTelemetrySnapshot
 import com.noxa.ata.engine.TelemetryCellEngine
 import com.noxa.ata.engine.TelemetryCellSnapshot
@@ -127,6 +139,33 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
     private val localGnssEngine = GnssEngine(appContext)
     private val localSensorEngine = CompassSensorEngine(appContext)
     private val localCellEngine = TelemetryCellEngine(appContext)
+    private val signalHunter = SignalHunterEngine()
+    private val backtrackEngine = BacktrackEngine()
+    private val acousticEngine = AcousticRescueEngine()
+    private val safetyWatchdog = SafetyWatchdogEngine(appContext) { reason ->
+        viewModelScope.launch {
+            LiveDataFlowMonitor.logEvent("ACİL", "Otomatik kurtarma tetiklendi: $reason")
+            enqueueOrSendEmergencySms(
+                customBody = "[NOXA_ATA ACİL] $reason | ${buildFormattedEmergencySms()}"
+            )
+            acousticEngine.startSiren(SirenMode.SOS_WHISTLE)
+            startMorseBeacon("SOS", loop = true, useTorch = true)
+        }
+    }
+
+    val signalGuidance: StateFlow<SignalGuidanceSnapshot> = signalHunter.guidance
+    val backtrackState: StateFlow<BacktrackSnapshot> = backtrackEngine.state
+    val acousticState: StateFlow<AcousticRescueSnapshot> = acousticEngine.state
+    val safetyState: StateFlow<SafetyWatchdogSnapshot> = safetyWatchdog.state
+
+    private val _showTowerOnCompass = MutableStateFlow(true)
+    val showTowerOnCompass: StateFlow<Boolean> = _showTowerOnCompass.asStateFlow()
+    private val _signalAlertEnabled = MutableStateFlow(true)
+    val signalAlertEnabled: StateFlow<Boolean> = _signalAlertEnabled.asStateFlow()
+    private val _showBacktrackOnCompass = MutableStateFlow(true)
+    val showBacktrackOnCompass: StateFlow<Boolean> = _showBacktrackOnCompass.asStateFlow()
+    private var lastAlignVibeMs = 0L
+    private var wasSignalAligned = false
 
     private val _events = MutableSharedFlow<UiOneShotEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<UiOneShotEvent> = _events.asSharedFlow()
@@ -150,6 +189,7 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
     val config: StateFlow<AppConfig> = _config.asStateFlow()
 
     private var uiInForeground = true
+    private var masterKillSwitchEngaged = false
     private var morseJob: Job? = null
     private var localPollJob: Job? = null
     private var lastConfigApplied: AppConfig? = null
@@ -280,6 +320,13 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        viewModelScope.launch {
+            telemetryTriple.collect { telemetry ->
+                signalHunter.onTelemetryUpdate(telemetry.gnss, telemetry.cell)
+                backtrackEngine.onGnssUpdate(telemetry.gnss)
+            }
+        }
+
         localPollJob = viewModelScope.launch {
             while (isActive) {
                 val cfg = _config.value
@@ -295,6 +342,8 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         stopMorseBeacon()
+        acousticEngine.stopSiren()
+        safetyWatchdog.stopAll()
         localPollJob?.cancel()
         stopLocalEngines()
         super.onCleared()
@@ -448,6 +497,7 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
                     emitToast("HAYALET profilinde arka plan motoru başlatılamaz")
                     return@launch
                 }
+                masterKillSwitchEngaged = false
                 val missing = mutableListOf<String>()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     !permissionController.isGranted(Manifest.permission.POST_NOTIFICATIONS)
@@ -474,7 +524,10 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun executeMasterKillSwitch() {
+        masterKillSwitchEngaged = true
         stopMorseBeacon()
+        acousticEngine.stopSiren()
+        safetyWatchdog.stopAll()
         stopLocalEngines()
         _compassLockOverride.value = null
         NoxaEngineService.triggerKillSwitch(appContext)
@@ -482,6 +535,138 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             configRepository.update { it.copy(backgroundEngineEnabled = false) }
         }
         emitToast("MASTER KILL SWITCH: Tüm servis, sensör ve flaş durduruldu")
+    }
+
+    fun toggleShowTowerOnCompass() {
+        _showTowerOnCompass.value = !_showTowerOnCompass.value
+    }
+
+    fun toggleSignalAlert() {
+        _signalAlertEnabled.value = !_signalAlertEnabled.value
+    }
+
+    fun toggleShowBacktrackOnCompass() {
+        _showBacktrackOnCompass.value = !_showBacktrackOnCompass.value
+    }
+
+    fun isAlignedWithSignalTarget(headingDeg: Float?): Boolean {
+        return signalHunter.isAlignedWithTarget(headingDeg, signalGuidance.value.targetBearingDeg)
+    }
+
+    fun onSignalAlignmentChanged(aligned: Boolean) {
+        if (!aligned || !_showTowerOnCompass.value || !_signalAlertEnabled.value) {
+            wasSignalAligned = false
+            return
+        }
+        if (!wasSignalAligned) {
+            val now = System.currentTimeMillis()
+            if (now - lastAlignVibeMs >= 3500L) {
+                lastAlignVibeMs = now
+                pulseShortVibrate()
+            }
+        }
+        wasSignalAligned = true
+    }
+
+    fun activateBacktrackToStart() {
+        val targetSet = backtrackEngine.setTargetToStart()
+        emitToast(
+            if (targetSet) "Başlangıç noktası pusulaya kilitlendi"
+            else "Henüz GPS yürüyüş başlangıcı kaydedilmedi"
+        )
+    }
+
+    fun setCustomCompassTarget(label: String, lat: Double, lon: Double) {
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+            emitToast("Geçersiz koordinat")
+            return
+        }
+        backtrackEngine.setCustomTarget(label, lat, lon)
+        _showBacktrackOnCompass.value = true
+        emitToast("Hedef pusulaya kilitlendi: $label")
+    }
+
+    fun clearCompassTarget() {
+        backtrackEngine.clearTarget()
+        emitToast("Pusula hedefi temizlendi")
+    }
+
+    fun buildCurrentGpxXml(): String = backtrackEngine.buildGpxXml(uiState.value.allQuickPins)
+
+    fun exportGpxToSaf() {
+        viewModelScope.launch {
+            val result = safPackManager.writeExportTextFile(
+                treeUriString = _config.value.safRootTreeUri,
+                fileName = "noxa_track_${System.currentTimeMillis() / 1000}.gpx",
+                mimeType = "application/gpx+xml",
+                content = buildCurrentGpxXml()
+            )
+            emitToast(
+                if (result.isSuccess) "GPX SAF/exports içine kaydedildi"
+                else (result.exceptionOrNull()?.message ?: "SAF bağlı değil")
+            )
+        }
+    }
+
+    fun startRescueSiren(mode: SirenMode) = acousticEngine.startSiren(mode)
+    fun stopRescueSiren() = acousticEngine.stopSiren()
+    fun markLightningFlash() = acousticEngine.markLightningFlash()
+    fun markThunderHeard() = acousticEngine.markThunderHeard()
+
+    fun armDeadMan(minutes: Int) {
+        safetyWatchdog.armDeadMan(minutes)
+        emitToast("Ölü Adam Anahtarı kuruldu ($minutes dk)")
+    }
+
+    fun checkInDeadMan(minutes: Int = 60) {
+        safetyWatchdog.checkInAndResetDeadMan(minutes)
+        emitToast("Durum onaylandı — sayaç yenilendi ($minutes dk)")
+    }
+
+    fun disarmDeadMan() {
+        safetyWatchdog.disarmDeadMan()
+        emitToast("Ölü Adam Anahtarı kapatıldı")
+    }
+
+    fun toggleImpactDetection(enabled: Boolean) {
+        val enabledSuccessfully = safetyWatchdog.setImpactDetection(enabled)
+        emitToast(
+            when {
+                enabled && enabledSuccessfully -> "Darbe algılama aktif"
+                enabled -> "Bu cihazda ivmeölçer kullanılamıyor"
+                else -> "Darbe algılama kapatıldı"
+            }
+        )
+    }
+
+    fun cancelEmergencyCountdown() {
+        safetyWatchdog.cancelAlarmCountdown()
+        emitToast("Acil geri sayım iptal edildi")
+    }
+
+    fun clearVolatileFieldCaches() {
+        signalHunter.reset()
+        backtrackEngine.clearTrack()
+        backtrackEngine.clearTarget()
+        LiveDataFlowMonitor.logEvent("OPTİMİZE", "Sinyal ve yürüyüş izi önbelleği temizlendi")
+        emitToast("Sinyal ve yürüyüş önbelleği temizlendi")
+    }
+
+    private fun pulseShortVibrate() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val manager = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                manager?.defaultVibrator?.vibrate(
+                    VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val vibrator = appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                vibrator?.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+        }.onFailure {
+            LiveDataFlowMonitor.logEvent("HATA", "Pusula hizalama titreşimi başlatılamadı: ${it.message}")
+        }
     }
 
     fun startSurvivalTest(durationSec: Int = 600) {
@@ -959,6 +1144,10 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun syncEnginesWithState(cfg: AppConfig) {
+        if (masterKillSwitchEngaged) {
+            stopLocalEngines()
+            return
+        }
         if (NoxaEngineService.serviceState.value.isRunning) {
             stopLocalEngines()
             return

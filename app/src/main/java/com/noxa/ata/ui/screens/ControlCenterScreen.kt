@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Verified
@@ -44,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -128,6 +130,7 @@ fun ControlCenterScreen(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { FieldSafetyControlsCard(viewModel = viewModel) }
             when (selectedTab) {
                 ControlSubTab.PREFLIGHT -> {
                     item { PreFlightControlCard(state = state, viewModel = viewModel) }
@@ -147,6 +150,61 @@ fun ControlCenterScreen(
                 ControlSubTab.SYSTEM -> {
                     item { VisualAndUnitsCard(state = state, viewModel = viewModel) }
                     item { ExpertTuningCard(state = state, viewModel = viewModel) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FieldSafetyControlsCard(viewModel: NoxaViewModel) {
+    val colors = NoxaThemeTokens.colors
+    val safety by viewModel.safetyState.collectAsState()
+    val acoustic by viewModel.acousticState.collectAsState()
+
+    TacticalCard(
+        title = "SAHA GÜVENLİĞİ / ANA KONTROLLER",
+        trailingBadge = if (safety.alarmCountdownActive) "ACİL GERİ SAYIM" else "HAZIR",
+        badgeColor = if (safety.alarmCountdownActive) colors.statusDanger else colors.statusInfo
+    ) {
+        Text(
+            "Kill switch servisleri, sensörleri, Mors/flaş yayınını, akustik sireni ve güvenlik sayaçlarını durdurur.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = { viewModel.executeMasterKillSwitch() },
+            colors = ButtonDefaults.buttonColors(containerColor = colors.statusDanger, contentColor = Color.White),
+            shape = RoundedCornerShape(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("MASTER KILL SWITCH", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (safety.alarmCountdownActive || acoustic.sirenMode != com.noxa.ata.engine.SirenMode.OFF) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (safety.alarmCountdownActive) {
+                    OutlinedButton(
+                        onClick = { viewModel.cancelEmergencyCountdown() },
+                        border = BorderStroke(1.dp, colors.statusWarn),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("GERİ SAYIMI İPTAL ET", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (acoustic.sirenMode != com.noxa.ata.engine.SirenMode.OFF) {
+                    OutlinedButton(
+                        onClick = { viewModel.stopRescueSiren() },
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("SİRENİ DURDUR", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

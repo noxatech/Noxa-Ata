@@ -57,6 +57,12 @@ data class LunarStatus(
     val phaseNameTr: String
 )
 
+data class TowerSample(
+    val lat: Double,
+    val lon: Double,
+    val signalDbm: Int
+)
+
 object GeoCore {
 
     private const val EARTH_RADIUS_M = 6371008.8
@@ -574,5 +580,44 @@ object GeoCore {
     fun formatTemperature(tempC: Double, unitSystem: UnitSystem): String = when (unitSystem) {
         UnitSystem.IMPERIAL -> String.format(Locale.US, "%.1f°F", tempC * 9.0 / 5.0 + 32.0)
         UnitSystem.METRIC, UnitSystem.NAUTICAL -> String.format(Locale.US, "%.1f°C", tempC)
+    }
+
+    fun cardinalDirectionTr(degrees: Double): String {
+        val directions = arrayOf("Kuzey", "Kuzeydoğu", "Doğu", "Güneydoğu", "Güney", "Güneybatı", "Batı", "Kuzeybatı")
+        val index = (((normalizeDegrees(degrees) + 22.5) / 45.0).toInt()) % directions.size
+        return directions[index]
+    }
+
+    fun estimateTowerDistanceMeters(
+        signalDbm: Int,
+        pathLossExponent: Double = 3.2,
+        refDbmAt1m: Double = -35.0
+    ): Double {
+        val clampedSignal = signalDbm.coerceIn(-140, -45).toDouble()
+        val exponent = (refDbmAt1m - clampedSignal) / (10.0 * pathLossExponent.coerceIn(2.0, 4.5))
+        return 10.0.pow(exponent).coerceIn(40.0, 35_000.0)
+    }
+
+    fun estimateTowerLocation(samples: List<TowerSample>): GeoPoint? {
+        if (samples.size < 3) return null
+        var weightSum = 0.0
+        var latitudeSum = 0.0
+        var longitudeSum = 0.0
+        samples.forEach { sample ->
+            val weight = 10.0.pow((sample.signalDbm.coerceIn(-140, -45) + 140.0) / 10.0)
+            weightSum += weight
+            latitudeSum += sample.lat * weight
+            longitudeSum += sample.lon * weight
+        }
+        return if (weightSum > 0.0) GeoPoint(latitudeSum / weightSum, longitudeSum / weightSum) else null
+    }
+
+    fun extractGeoPointFromMessage(rawText: String): GeoPoint? {
+        val regex = Regex("""(-?\d{1,2}[.,]\d{3,7})\s*[,;\s/]+\s*(-?\d{1,3}[.,]\d{3,7})""")
+        val match = regex.find(rawText) ?: return null
+        val latitude = match.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return null
+        val longitude = match.groupValues[2].replace(",", ".").toDoubleOrNull() ?: return null
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        return GeoPoint(latitude, longitude)
     }
 }

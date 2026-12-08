@@ -19,3 +19,4 @@ bağlantısı gerektirir.
 Konum, telefon, kamera ve sensör erişimleri Android izinlerine ve cihaz
 donanımına bağlıdır; Android'in sağlamadığı/root veya harici donanım isteyen
 özellikler uygulama içindeki yetenek sınırları olarak değerlendirilmelidir.
+evet 08.12.26

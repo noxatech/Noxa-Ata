@@ -263,7 +263,7 @@ class TelemetryCellEngine(context: Context) {
                     .ifBlank { subTm.networkOperatorName.orEmpty() }
                     .ifBlank { "SIM ${subInfo.simSlotIndex + 1}" }
 
-                val cells = readAllCellInfoSafe(subTm)
+                val cells = readAllCellInfoSafe(subTm).ifEmpty { readAllCellInfoSafe(baseTm) }
                 val parsed = cells.mapNotNull { cell ->
                     parseCellInfo(
                         cell = cell,
@@ -299,6 +299,32 @@ class TelemetryCellEngine(context: Context) {
                 if (primary != null) {
                     servingResults.add(primary)
                     newAnomalies.addAll(evaluateHeuristics(primary, now))
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val fallbackDbm = runCatching {
+                        subTm.signalStrength?.cellSignalStrengths?.firstOrNull()?.dbm
+                    }.getOrNull()?.let { sanitizeSignalDbm(it) }
+                    if (fallbackDbm != null) {
+                        servingResults.add(
+                            CellTowerObservation(
+                                simSlotIndex = subInfo.simSlotIndex,
+                                subscriptionId = subInfo.subscriptionId,
+                                carrierName = carrier,
+                                rat = resolveRatFromDataType(subTm.dataNetworkType),
+                                isRegistered = true,
+                                mcc = subMcc ?: "--",
+                                mnc = subMnc ?: "--",
+                                tacOrLac = null,
+                                cellId = null,
+                                pciOrPsc = null,
+                                arfcn = null,
+                                signalDbm = fallbackDbm,
+                                rsrqDb = null,
+                                sinrDb = null,
+                                weakSignal = fallbackDbm <= weakSignalDbm,
+                                timestampMs = now
+                            )
+                        )
+                    }
                 }
                 totalNeighbors += (parsed.size - registeredAll.size).coerceAtLeast(0)
             }
@@ -613,6 +639,20 @@ class TelemetryCellEngine(context: Context) {
         if (raw == null || raw == Int.MAX_VALUE) return null
         if (raw !in -155..-25) return null
         return raw
+    }
+
+    private fun resolveRatFromDataType(type: Int): RadioAccessTech = when (type) {
+        TelephonyManager.NETWORK_TYPE_NR -> RadioAccessTech.NR_5G
+        TelephonyManager.NETWORK_TYPE_LTE -> RadioAccessTech.LTE_4G
+        TelephonyManager.NETWORK_TYPE_UMTS,
+        TelephonyManager.NETWORK_TYPE_HSDPA,
+        TelephonyManager.NETWORK_TYPE_HSUPA,
+        TelephonyManager.NETWORK_TYPE_HSPA,
+        TelephonyManager.NETWORK_TYPE_HSPAP -> RadioAccessTech.WCDMA_3G
+        TelephonyManager.NETWORK_TYPE_GPRS,
+        TelephonyManager.NETWORK_TYPE_EDGE,
+        TelephonyManager.NETWORK_TYPE_GSM -> RadioAccessTech.GSM_2G
+        else -> RadioAccessTech.UNKNOWN
     }
 
     private fun sanitizeInt(raw: Int?): Int? {

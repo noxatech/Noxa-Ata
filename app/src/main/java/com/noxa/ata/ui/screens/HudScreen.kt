@@ -1,5 +1,11 @@
 package com.noxa.ata.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.CellTower
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsNotFixed
@@ -35,6 +42,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,7 +55,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +75,7 @@ import com.noxa.ata.core.math.GeoCore
 import com.noxa.ata.core.model.ModuleId
 import com.noxa.ata.core.model.ScenarioProfile
 import com.noxa.ata.engine.BaroTrendStatus
+import com.noxa.ata.engine.SignalQualityLevel
 import com.noxa.ata.ui.NoxaUiState
 import com.noxa.ata.ui.NoxaViewModel
 import com.noxa.ata.ui.theme.NoxaThemeTokens
@@ -79,11 +91,11 @@ import kotlin.math.sin
 fun HudDashboardScreen(
     state: NoxaUiState,
     viewModel: NoxaViewModel,
-    onOpenMap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = NoxaThemeTokens.colors
     var showAllProfiles by remember { mutableStateOf(false) }
+    val safety by viewModel.safetyState.collectAsState()
 
     LazyColumn(
         modifier = modifier
@@ -100,6 +112,41 @@ fun HudDashboardScreen(
                 onQuickPin = { viewModel.dropQuickPin("HUD Hızlı Pin") },
                 onKillSwitch = { viewModel.executeMasterKillSwitch() }
             )
+        }
+
+        if (safety.alarmCountdownActive) {
+            item {
+                Surface(
+                    color = colors.statusDanger.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(2.dp, colors.statusDanger),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "ACİL GERİ SAYIM: ${safety.alarmCountdownSec} sn",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.statusDanger
+                        )
+                        Text(
+                            text = safety.alarmReason ?: "Acil bildirim gönderilecek.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = { viewModel.cancelEmergencyCountdown() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.statusOk,
+                                contentColor = colors.background
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("İYİYİM — GERİ SAYIMI İPTAL ET", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
         }
 
         // 2) Kritik Uyarı Şeritleri (Termal / Parazit / SIM Değişimi / EĞİTİM)
@@ -171,8 +218,7 @@ fun HudDashboardScreen(
             GnssTelemetryCard(
                 state = state,
                 onSingleFix = { viewModel.requestSingleGpsFix() },
-                onQuickPin = { viewModel.dropQuickPin("GNSS Nokta Pini") },
-                onOpenMap = onOpenMap
+                onQuickPin = { viewModel.dropQuickPin("GNSS Nokta Pini") }
             )
         }
 
@@ -180,7 +226,7 @@ fun HudDashboardScreen(
         item {
             CompassAndBaroCard(
                 state = state,
-                onToggleLock = { viewModel.toggleCompassLock() }
+                viewModel = viewModel
             )
         }
 
@@ -384,10 +430,10 @@ private fun BannerStrip(borderColor: Color, text: String) {
 private fun GnssTelemetryCard(
     state: NoxaUiState,
     onSingleFix: () -> Unit,
-    onQuickPin: () -> Unit,
-    onOpenMap: () -> Unit = {}
+    onQuickPin: () -> Unit
 ) {
     val colors = NoxaThemeTokens.colors
+    val context = LocalContext.current
     val gnss = state.gnss
     val cfg = state.config
     val enabled = cfg.isModuleEnabled(ModuleId.GEOINT)
@@ -452,33 +498,53 @@ private fun GnssTelemetryCard(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(120.dp)
-                .background(colors.surfaceElevated, RoundedCornerShape(8.dp))
-                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                .clickable(onClick = onOpenMap),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    Icons.Default.Map,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(28.dp)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "HARITA VE KATMANLAR",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.accent
-                )
-                Text(
-                    text = if (gnss.hasFix) primaryCoord else "CANLI KONUM FIX BEKLIYOR",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
+        if (gnss.latitude != null && gnss.longitude != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val uri = Uri.parse(
+                            String.format(
+                                Locale.US,
+                                "geo:%.6f,%.6f?q=%.6f,%.6f(NOXA_ATA)",
+                                gnss.latitude,
+                                gnss.longitude,
+                                gnss.latitude,
+                                gnss.longitude
+                            )
+                        )
+                        launchMapIntent(context, uri, "Harita uygulaması bulunamadı.")
+                    },
+                    border = BorderStroke(1.dp, colors.statusInfo),
+                    shape = RoundedCornerShape(6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    Icon(Icons.Default.Map, contentDescription = null, tint = colors.statusInfo, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("OSMAND~ AÇ", color = colors.statusInfo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val coordinateText =
+                            "${GeoCore.toMgrs(gnss.latitude, gnss.longitude, 4)} | " +
+                                String.format(Locale.US, "%.5f, %.5f", gnss.latitude, gnss.longitude)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("NOXA_COORD", coordinateText))
+                            ?: Toast.makeText(context, "Pano kullanılamıyor.", Toast.LENGTH_SHORT).show()
+                    },
+                    border = BorderStroke(1.dp, colors.border),
+                    shape = RoundedCornerShape(6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("KOPYALA", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
 
@@ -554,14 +620,24 @@ private fun GnssTelemetryCard(
 @Composable
 private fun CompassAndBaroCard(
     state: NoxaUiState,
-    onToggleLock: () -> Unit
+    viewModel: NoxaViewModel
 ) {
     val colors = NoxaThemeTokens.colors
+    val context = LocalContext.current
+    val signalGuidance by viewModel.signalGuidance.collectAsState()
+    val showTowerArrow by viewModel.showTowerOnCompass.collectAsState()
+    val signalAlertEnabled by viewModel.signalAlertEnabled.collectAsState()
+    val backtrack by viewModel.backtrackState.collectAsState()
+    val showBacktrackArrow by viewModel.showBacktrackOnCompass.collectAsState()
     val s = state.sensors
     val cfg = state.config
     val lockedDeg = state.compassLockOverrideDeg ?: s.lockedHeadingDeg
     val isLocked = lockedDeg != null
     val activeHeading = s.trueHeadingDeg ?: s.magneticHeadingDeg
+    val alignedWithSignal = viewModel.isAlignedWithSignalTarget(activeHeading)
+    LaunchedEffect(alignedWithSignal, showTowerArrow, signalAlertEnabled) {
+        viewModel.onSignalAlignmentChanged(alignedWithSignal)
+    }
 
     TacticalCard(
         title = "NAV WMM PUSULA & BAROMETRE",
@@ -583,6 +659,10 @@ private fun CompassAndBaroCard(
                 northColor = colors.statusDanger,
                 needleColor = colors.accent,
                 lockColor = colors.statusWarn,
+                towerBearingDeg = signalGuidance.targetBearingDeg.takeIf { showTowerArrow },
+                towerColor = colors.statusInfo,
+                backtrackBearingDeg = backtrack.targetBearingDeg.takeIf { showBacktrackArrow },
+                backtrackColor = colors.statusWarn,
                 modifier = Modifier.size(76.dp)
             )
 
@@ -614,7 +694,7 @@ private fun CompassAndBaroCard(
             }
 
             OutlinedButton(
-                onClick = onToggleLock,
+                onClick = { viewModel.toggleCompassLock() },
                 border = BorderStroke(1.dp, if (isLocked) colors.statusWarn else colors.border),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(6.dp)
@@ -660,6 +740,136 @@ private fun CompassAndBaroCard(
                 else -> colors.textPrimary
             }
         )
+
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(color = colors.border)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(
+                onClick = { viewModel.toggleShowTowerOnCompass() },
+                border = BorderStroke(1.dp, if (showTowerArrow) colors.statusInfo else colors.border),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    if (showTowerArrow) "BAZ OKU: AÇIK" else "BAZ OKU: KAPALI",
+                    color = if (showTowerArrow) colors.statusInfo else colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = { viewModel.toggleSignalAlert() },
+                border = BorderStroke(1.dp, if (signalAlertEnabled) colors.statusOk else colors.border),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    if (signalAlertEnabled) "TİTREŞİM: AÇIK" else "TİTREŞİM: KAPALI",
+                    color = if (signalAlertEnabled) colors.statusOk else colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = { viewModel.toggleShowBacktrackOnCompass() },
+                border = BorderStroke(1.dp, if (showBacktrackArrow) colors.statusWarn else colors.border),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    if (showBacktrackArrow) "İZ OKU: AÇIK" else "İZ OKU: KAPALI",
+                    color = if (showBacktrackArrow) colors.statusWarn else colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (showTowerArrow) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (alignedWithSignal && signalAlertEnabled && signalGuidance.targetBearingDeg != null) {
+                    "YÖN HİZALI (${signalGuidance.targetBearingDeg.toInt()}°) • ${signalGuidance.humanSummary}"
+                } else {
+                    signalGuidance.humanSummary
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = when {
+                    signalGuidance.quality == SignalQualityLevel.NO_SIGNAL -> colors.statusWarn
+                    alignedWithSignal && signalAlertEnabled -> colors.statusOk
+                    else -> colors.statusInfo
+                }
+            )
+            if (signalGuidance.targetLat != null && signalGuidance.targetLon != null) {
+                OutlinedButton(
+                    onClick = {
+                        val uri = Uri.parse(
+                            String.format(
+                                Locale.US,
+                                "geo:%.6f,%.6f?q=%.6f,%.6f(Sinyal_Hedefi)",
+                                signalGuidance.targetLat,
+                                signalGuidance.targetLon,
+                                signalGuidance.targetLat,
+                                signalGuidance.targetLon
+                            )
+                        )
+                        launchMapIntent(context, uri, "Harita uygulaması bulunamadı.")
+                    },
+                    border = BorderStroke(1.dp, colors.border),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("SİNYAL HEDEFİNİ HARİTADA AÇ", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    if (backtrack.activeTarget != null) viewModel.clearCompassTarget()
+                    else viewModel.activateBacktrackToStart()
+                },
+                border = BorderStroke(1.dp, if (backtrack.activeTarget != null) colors.statusWarn else colors.border),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    if (backtrack.activeTarget != null) {
+                        "HEDEF: ${backtrack.targetBearingDeg?.toInt() ?: "--"}° • ${backtrack.targetDistanceMeters?.toInt() ?: 0} m"
+                    } else {
+                        "EVE DÖN (${backtrack.pointCount} İZ)"
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/gpx+xml"
+                        putExtra(Intent.EXTRA_TEXT, viewModel.buildCurrentGpxXml())
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(shareIntent, "GPX izi paylaş"))
+                    }.onFailure {
+                        Toast.makeText(context, "GPX paylaşımı açılamadı: ${it.message}", Toast.LENGTH_LONG).show()
+                    }
+                    viewModel.exportGpxToSaf()
+                },
+                border = BorderStroke(1.dp, colors.border),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("GPX", maxLines = 1)
+            }
+        }
     }
 }
 
@@ -671,6 +881,10 @@ private fun CompassDialMini(
     northColor: Color,
     needleColor: Color,
     lockColor: Color,
+    towerBearingDeg: Float? = null,
+    towerColor: Color = Color(0xFF40C4FF),
+    backtrackBearingDeg: Float? = null,
+    backtrackColor: Color = Color(0xFFFFB300),
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -693,6 +907,25 @@ private fun CompassDialMini(
             drawLine(color = lockColor, start = center, end = end, strokeWidth = 3f)
         }
 
+        if (towerBearingDeg != null) {
+            val radians = Math.toRadians((towerBearingDeg - 90f).toDouble())
+            val end = Offset(
+                center.x + (radius * 0.92f * cos(radians)).toFloat(),
+                center.y + (radius * 0.92f * sin(radians)).toFloat()
+            )
+            drawLine(color = towerColor, start = center, end = end, strokeWidth = 3.5f)
+            drawCircle(color = towerColor, radius = 4.5f, center = end)
+        }
+        if (backtrackBearingDeg != null) {
+            val radians = Math.toRadians((backtrackBearingDeg - 90f).toDouble())
+            val end = Offset(
+                center.x + (radius * 0.88f * cos(radians)).toFloat(),
+                center.y + (radius * 0.88f * sin(radians)).toFloat()
+            )
+            drawLine(color = backtrackColor, start = center, end = end, strokeWidth = 3f)
+            drawCircle(color = backtrackColor, radius = 3.5f, center = end)
+        }
+
         // Canlı baş açısı ibresi
         if (headingDeg != null) {
             val rad = Math.toRadians((headingDeg - 90f).toDouble())
@@ -703,6 +936,14 @@ private fun CompassDialMini(
             drawLine(color = needleColor, start = center, end = end, strokeWidth = 4f)
         }
         drawCircle(color = needleColor, radius = 4f, center = center)
+    }
+}
+
+private fun launchMapIntent(context: Context, uri: Uri, errorMessage: String) {
+    runCatching {
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Haritada aç"))
+    }.onFailure {
+        Toast.makeText(context, errorMessage, Toast.LENGTH_LONG).show()
     }
 }
 
