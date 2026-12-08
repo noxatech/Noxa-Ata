@@ -70,7 +70,6 @@ class AcousticRescueEngine {
                     .setBufferSizeInBytes(minBuffer)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-                }
             }.getOrNull()
 
             if (track == null) {

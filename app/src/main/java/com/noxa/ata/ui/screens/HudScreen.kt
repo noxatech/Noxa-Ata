@@ -790,9 +790,10 @@ private fun CompassAndBaroCard(
         }
         if (showTowerArrow) {
             Spacer(modifier = Modifier.height(6.dp))
+            val targetBearingDeg = signalGuidance.targetBearingDeg
             Text(
-                text = if (alignedWithSignal && signalAlertEnabled && signalGuidance.targetBearingDeg != null) {
-                    "YÖN HİZALI (${signalGuidance.targetBearingDeg.toInt()}°) • ${signalGuidance.humanSummary}"
+                text = if (alignedWithSignal && signalAlertEnabled && targetBearingDeg != null) {
+                    "YÖN HİZALI (${targetBearingDeg.toInt()}°) • ${signalGuidance.humanSummary}"
                 } else {
                     signalGuidance.humanSummary
                 },
