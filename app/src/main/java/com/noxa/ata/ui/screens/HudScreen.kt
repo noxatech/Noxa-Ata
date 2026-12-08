@@ -936,9 +936,13 @@ internal fun TacticalCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = colors.accent
+                    color = colors.accent,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 if (!trailingBadge.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
                     val c = badgeColor ?: colors.textSecondary
                     Box(
                         modifier = Modifier

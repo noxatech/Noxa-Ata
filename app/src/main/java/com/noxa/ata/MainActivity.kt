@@ -1,22 +1,19 @@
 package com.noxa.ata
 
-import android.content.Intent
-import android.Manifest
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,19 +23,22 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -59,6 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,14 +69,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.noxa.ata.core.audit.KeystoreSecurityLevel
 import com.noxa.ata.core.config.VisualMode
@@ -84,7 +83,6 @@ import com.noxa.ata.ui.NoxaViewModel
 import com.noxa.ata.ui.UiOneShotEvent
 import com.noxa.ata.ui.screens.ControlCenterScreen
 import com.noxa.ata.ui.screens.HudDashboardScreen
-import com.noxa.ata.ui.screens.MapScreen
 import com.noxa.ata.ui.screens.TacticalCard
 import com.noxa.ata.ui.screens.TelemetryGridRow
 import com.noxa.ata.ui.screens.ToolsScreen
@@ -97,7 +95,6 @@ import java.util.TimeZone
 
 private enum class MainNavTab(val label: String, val icon: ImageVector) {
     HUD("HUD", Icons.Default.Explore),
-    MAP("HARİTA", Icons.Default.Map),
     TOOLS("ARAÇLAR", Icons.Default.Build),
     CONTROL("KONTROL", Icons.Default.Tune),
     AUDIT("DENETİM", Icons.Default.VerifiedUser)
@@ -121,19 +118,11 @@ class MainActivity : ComponentActivity() {
         val granted = results.values.count { it }
         val total = results.size
         if (total > 0) {
-            if (results[Manifest.permission.SEND_SMS] == false) {
-                Toast.makeText(
-                    this,
-                    "SMS izni verilmedi. Cihaz ayarları veya Play Protect siyaseti bunu engelliyor olabilir. Ayrıntı için Sistem İzin Ekranı’nı kullanın.",
-                    Toast.LENGTH_LONG
-                ).show()
-            } else {
-                Toast.makeText(
-                    this,
-                    "İzin sonucu: $granted/$total onaylandı",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+            Toast.makeText(
+                this,
+                "İzin sonucu: $granted/$total onaylandı",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -146,7 +135,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         setContent {
@@ -257,15 +245,78 @@ private fun NoxaRootScaffold(
     val colors = NoxaThemeTokens.colors
     var selectedTab by rememberSaveable { mutableStateOf(MainNavTab.HUD) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 600.dp
-        val contentWidth = (if (useNavigationRail) maxWidth - 80.dp else maxWidth)
-            .coerceAtMost(1000.dp)
-        Scaffold(
-            containerColor = colors.background,
-            topBar = { NoxaBrandBar() },
-            bottomBar = {
-                if (!useNavigationRail) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        val isWideScreen = maxWidth >= 600.dp
+
+        if (isWideScreen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                NavigationRail(
+                    containerColor = colors.surface,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MainNavTab.entries.forEach { tab ->
+                        val selected = tab == selectedTab
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { selectedTab = tab },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = colors.accent,
+                                selectedTextColor = colors.accent,
+                                unselectedIconColor = colors.textSecondary,
+                                unselectedTextColor = colors.textSecondary,
+                                indicatorColor = colors.accent.copy(alpha = 0.14f)
+                            )
+                        )
+                    }
+                }
+                VerticalDivider(color = colors.border)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    NoxaTabContent(
+                        selectedTab = selectedTab,
+                        state = state,
+                        viewModel = viewModel,
+                        onPickSafFolder = onPickSafFolder,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .widthIn(max = 840.dp)
+                            .fillMaxWidth()
+                    )
+                }
+            }
+        } else {
+            Scaffold(
+                containerColor = colors.background,
+                bottomBar = {
                     Column {
                         HorizontalDivider(color = colors.border)
                         NavigationBar(
@@ -288,7 +339,9 @@ private fun NoxaRootScaffold(
                                         Text(
                                             text = tab.label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
@@ -303,128 +356,54 @@ private fun NoxaRootScaffold(
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (useNavigationRail) {
-                    NavigationRail(containerColor = colors.surface) {
-                        MainNavTab.entries.forEach { tab ->
-                            val selected = tab == selectedTab
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { selectedTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                alwaysShowLabel = true,
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = colors.accent,
-                                    selectedTextColor = colors.accent,
-                                    unselectedIconColor = colors.textSecondary,
-                                    unselectedTextColor = colors.textSecondary,
-                                    indicatorColor = colors.accent.copy(alpha = 0.14f)
-                                )
-                            )
-                        }
-                    }
-                }
-
-                Box(
+            ) { innerPadding ->
+                NoxaTabContent(
+                    selectedTab = selectedTab,
+                    state = state,
+                    viewModel = viewModel,
+                    onPickSafFolder = onPickSafFolder,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(contentWidth)
-                            .fillMaxSize()
-                    ) {
-                        when (selectedTab) {
-                            MainNavTab.HUD -> HudDashboardScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                onOpenMap = { selectedTab = MainNavTab.MAP },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            MainNavTab.MAP -> MapScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                modifier = Modifier.fillMaxSize()
-                            )
-
-                            MainNavTab.TOOLS -> ToolsScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                modifier = Modifier.fillMaxSize()
-                            )
-
-                            MainNavTab.CONTROL -> ControlCenterScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                onPickSafFolder = onPickSafFolder,
-                                modifier = Modifier.fillMaxSize()
-                            )
-
-                            MainNavTab.AUDIT -> InlineAuditPanel(
-                                state = state,
-                                viewModel = viewModel,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NoxaBrandBar() {
-    val colors = NoxaThemeTokens.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surface)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.noxa_app_logo),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(8.dp))
+private fun NoxaTabContent(
+    selectedTab: MainNavTab,
+    state: NoxaUiState,
+    viewModel: NoxaViewModel,
+    onPickSafFolder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (selectedTab) {
+        MainNavTab.HUD -> HudDashboardScreen(
+            state = state,
+            viewModel = viewModel,
+            modifier = modifier
         )
-        Column {
-            Text(
-                text = "NOXA_ATA",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary
-            )
-            Text(
-                text = "ÇEVRİMDIŞI SAHA PLATFORMU",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textSecondary
-            )
-        }
+
+        MainNavTab.TOOLS -> ToolsScreen(
+            state = state,
+            viewModel = viewModel,
+            modifier = modifier
+        )
+
+        MainNavTab.CONTROL -> ControlCenterScreen(
+            state = state,
+            viewModel = viewModel,
+            onPickSafFolder = onPickSafFolder,
+            modifier = modifier
+        )
+
+        MainNavTab.AUDIT -> InlineAuditPanel(
+            state = state,
+            viewModel = viewModel,
+            modifier = modifier
+        )
     }
 }
 
@@ -453,6 +432,7 @@ private fun InlineAuditPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.surface)
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -462,13 +442,11 @@ private fun InlineAuditPanel(
                     color = if (selected) colors.accent.copy(alpha = 0.18f) else colors.surfaceElevated,
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { subTab = tab }
+                    modifier = Modifier.clickable { subTab = tab }
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 14.dp)
                     ) {
                         Text(
                             text = tab.label,
@@ -515,21 +493,23 @@ private fun InlineAuditPanel(
                                     onClick = { viewModel.resetAuditCounters() },
                                     border = BorderStroke(1.dp, colors.border),
                                     shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("SIFIRLA", style = MaterialTheme.typography.labelLarge)
+                                    Text("SIFIRLA", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Button(
                                     onClick = { viewModel.executeMasterKillSwitch() },
                                     colors = ButtonDefaults.buttonColors(containerColor = colors.statusDanger, contentColor = Color.White),
                                     shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("KILL SWITCH", style = MaterialTheme.typography.labelLarge)
+                                    Text("KILL SWITCH", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -548,7 +528,7 @@ private fun InlineAuditPanel(
                                             .padding(vertical = 3.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("${s.name} (${s.sampleCount}x)", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                                        Text("${s.name} (${s.sampleCount}x)", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
                                         Text(
                                             text = if (s.active) "AÇIK" else "DURDU",
                                             style = MaterialTheme.typography.labelSmall,
@@ -574,7 +554,7 @@ private fun InlineAuditPanel(
                                             .padding(vertical = 3.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("${w.targetFile} (${w.writeOps}x)", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                                        Text("${w.targetFile} (${w.writeOps}x)", style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
                                         Text(formatCompactBytes(w.totalBytesWritten), style = MaterialTheme.typography.labelSmall, color = colors.accent)
                                     }
                                 }
@@ -605,7 +585,7 @@ private fun InlineAuditPanel(
                             ) {
                                 Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("SİSTEM İZİN EKRANINI AÇ", style = MaterialTheme.typography.labelLarge)
+                                Text("SİSTEM İZİN EKRANINI AÇ", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -635,6 +615,7 @@ private fun InlineAuditPanel(
                                         color = colors.textPrimary,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = statusLabel,
                                         style = MaterialTheme.typography.labelSmall,

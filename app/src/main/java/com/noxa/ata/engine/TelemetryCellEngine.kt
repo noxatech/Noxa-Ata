@@ -30,7 +30,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlin.coroutines.resume
 
 @Serializable
 enum class RadioAccessTech(val label: String, val rank: Int) {
@@ -212,7 +215,7 @@ class TelemetryCellEngine(context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun pollOnceInternal() {
+    private suspend fun pollOnceInternal() {
         val baseTm = telephonyManager
         if (baseTm == null) {
             _state.update { it.copy(lastError = "TelephonyManager bulunamadı") }
@@ -271,8 +274,6 @@ class TelemetryCellEngine(context: Context) {
                     )
                 }
 
-                // Çift SIM modemlerde createForSubscriptionId tüm hücreleri dönebileceği için
-                // abonelik MCC/MNC eşleşmesi önceliklendirilir.
                 val subMcc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     subInfo.mccString
                 } else {
@@ -322,18 +323,29 @@ class TelemetryCellEngine(context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun readAllCellInfoSafe(tm: TelephonyManager): List<CellInfo> {
+    private suspend fun readAllCellInfoSafe(tm: TelephonyManager): List<CellInfo> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                tm.requestCellInfoUpdate(
-                    mainExecutor,
-                    object : TelephonyManager.CellInfoCallback() {
-                        override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
-                            // Sonraki okuma için modem önbelleğini tazeler
-                        }
+            val fresh = withTimeoutOrNull(1500L) {
+                suspendCancellableCoroutine<List<CellInfo>> { cont ->
+                    runCatching {
+                        tm.requestCellInfoUpdate(
+                            mainExecutor,
+                            object : TelephonyManager.CellInfoCallback() {
+                                override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
+                                    if (cont.isActive) cont.resume(cellInfo.toList())
+                                }
+
+                                override fun onError(errorCode: Int, detail: Throwable?) {
+                                    if (cont.isActive) cont.resume(emptyList())
+                                }
+                            }
+                        )
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(emptyList())
                     }
-                )
+                }
             }
+            if (!fresh.isNullOrEmpty()) return fresh
         }
         return runCatching { tm.allCellInfo.orEmpty() }.getOrDefault(emptyList())
     }
@@ -526,7 +538,6 @@ class TelemetryCellEngine(context: Context) {
 
         val prev = perSimHistory[obs.simSlotIndex] ?: SimHistoryState()
 
-        // 1) Ani 4G/5G -> 2G düşüşü (IMSI-catcher sezgisel işaretçisi — düşük güvenilirlik etiketli)
         if (prev.lastRat != null &&
             prev.lastRat.rank >= RadioAccessTech.LTE_4G.rank &&
             obs.rat == RadioAccessTech.GSM_2G
@@ -536,11 +547,10 @@ class TelemetryCellEngine(context: Context) {
                 simSlotIndex = obs.simSlotIndex,
                 code = "RAT_DOWNGRADE_2G",
                 title = "SIM ${obs.simSlotIndex + 1}: ${prev.lastRat.label} -> 2G GSM Düşüşü",
-                detail = "Ani 2G düşüşü tespit edildi (CID:${obs.cellId ?: "--"}, LAC:${obs.tacOrLac ?: "--"}, ${obs.signalDbm ?: "--"} dBm). Zayıf kapsama veya sahte istasyon kaynaklı olabilir."
+                detail = "Ani 2G düşüşü tespit edildi (CID:${obs.cellId ?: "--"}, LAC:${obs.tacOrLac ?: "--"}, ${obs.signalDbm ?: "--"} dBm)."
             )
         }
 
-        // 2) Yeni kule + olağanüstü yüksek sinyal sıçraması
         val jumpThresholdDb = when (anomalySensitivity) {
             3 -> 16
             2 -> 22
@@ -561,7 +571,6 @@ class TelemetryCellEngine(context: Context) {
             )
         }
 
-        // 3) Kısa sürede sık TAC/LAC + Cell ID değişimi
         val switches = prev.rapidSwitchTimestamps
         val cellChanged = prev.lastCellId != null && obs.cellId != null && prev.lastCellId != obs.cellId
         val tacChanged = prev.lastTac != null && obs.tacOrLac != null && prev.lastTac != obs.tacOrLac

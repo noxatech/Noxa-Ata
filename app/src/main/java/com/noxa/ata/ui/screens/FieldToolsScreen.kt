@@ -103,7 +103,7 @@ fun ToolsScreen(
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 14.dp)
                     ) {
                         Text(
                             text = cat.label,
@@ -485,7 +485,7 @@ private fun ClimateRiskCalculatorCard(state: NoxaUiState) {
     val humPct = humidityText.replace(",", ".").toDoubleOrNull()?.coerceIn(1.0, 100.0)
 
     TacticalCard(title = "İKLİM RİSKİ (RÜZGAR SOĞUĞU / ISI / ÇİĞ)") {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TacticalTextField(
                 value = tempText,
                 onValueChange = { tempText = it },
@@ -500,14 +500,15 @@ private fun ClimateRiskCalculatorCard(state: NoxaUiState) {
                 keyboardType = KeyboardType.Decimal,
                 modifier = Modifier.weight(1f)
             )
-            TacticalTextField(
-                value = humidityText,
-                onValueChange = { humidityText = it },
-                label = "Nem (%)",
-                keyboardType = KeyboardType.Decimal,
-                modifier = Modifier.weight(1f)
-            )
         }
+        Spacer(modifier = Modifier.height(6.dp))
+        TacticalTextField(
+            value = humidityText,
+            onValueChange = { humidityText = it },
+            label = "Nem (%)",
+            keyboardType = KeyboardType.Decimal,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         if (tempC != null && windKmh != null && humPct != null) {
             val wc = GeoCore.windChillCelsius(tempC, windKmh)

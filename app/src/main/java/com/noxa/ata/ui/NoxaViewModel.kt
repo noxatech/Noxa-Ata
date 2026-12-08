@@ -35,6 +35,8 @@ import com.noxa.ata.core.packs.LoadedSafPack
 import com.noxa.ata.core.packs.PackVerificationReport
 import com.noxa.ata.core.packs.SafPackManager
 import com.noxa.ata.core.packs.SafScanSummary
+import com.noxa.ata.core.preflight.PreFlightReport
+import com.noxa.ata.core.preflight.PreFlightRunner
 import com.noxa.ata.engine.CompassSensorEngine
 import com.noxa.ata.engine.GnssEngine
 import com.noxa.ata.engine.GnssSnapshot
@@ -59,7 +61,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 data class QueuedSmsMessage(
@@ -99,7 +100,8 @@ data class NoxaUiState(
     val morseBeacon: MorseBeaconState = MorseBeaconState(),
     val smsQueue: List<QueuedSmsMessage> = emptyList(),
     val localPins: List<QuickPinRecord> = emptyList(),
-    val exportedConfigJson: String? = null
+    val exportedConfigJson: String? = null,
+    val preFlightReport: PreFlightReport? = null
 ) {
     val allQuickPins: List<QuickPinRecord>
         get() = (service.quickPins + localPins)
@@ -122,7 +124,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
     val permissionController = PermissionController(appContext)
     val safPackManager = SafPackManager(appContext)
 
-    // Arka plan servisi kapalıyken ön plan telemetrisi için yerel motorlar
     private val localGnssEngine = GnssEngine(appContext)
     private val localSensorEngine = CompassSensorEngine(appContext)
     private val localCellEngine = TelemetryCellEngine(appContext)
@@ -143,6 +144,7 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
     private val _smsQueue = MutableStateFlow<List<QueuedSmsMessage>>(emptyList())
     private val _localPins = MutableStateFlow<List<QuickPinRecord>>(emptyList())
     private val _exportedConfigJson = MutableStateFlow<String?>(null)
+    private val _preFlightReport = MutableStateFlow<PreFlightReport?>(null)
 
     private val _config = MutableStateFlow(AppConfig())
     val config: StateFlow<AppConfig> = _config.asStateFlow()
@@ -191,9 +193,10 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         _compassLockOverride,
         _dimScreenOverride,
         _localPins,
-        _exportedConfigJson
-    ) { lockDeg, dim, pins, exported ->
-        MiscBundle(lockDeg, dim, pins, exported)
+        _exportedConfigJson,
+        _preFlightReport
+    ) { lockDeg, dim, pins, exported, preFlight ->
+        MiscBundle(lockDeg, dim, pins, exported, preFlight)
     }
 
     val uiState: StateFlow<NoxaUiState> = combine(
@@ -227,7 +230,8 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             morseBeacon = tools.morse,
             smsQueue = tools.smsQueue,
             localPins = misc.localPins,
-            exportedConfigJson = misc.exportedJson
+            exportedConfigJson = misc.exportedJson,
+            preFlightReport = misc.preFlightReport
         )
     }.stateIn(
         scope = viewModelScope,
@@ -254,7 +258,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Servis başlayınca yerel motorları kapat (çift sensör tüketimini önle)
         viewModelScope.launch {
             NoxaEngineService.serviceState.collect { svc ->
                 if (svc.isRunning) {
@@ -265,7 +268,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Yerel GNSS düzeltmesi geldiğinde yerel WMM sapmasını güncelle
         viewModelScope.launch {
             localGnssEngine.state.collect { snap ->
                 if (snap.hasFix && snap.latitude != null && snap.longitude != null) {
@@ -278,7 +280,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Pil ve radyo donanım durumunu periyodik yenile
         localPollJob = viewModelScope.launch {
             while (isActive) {
                 val cfg = _config.value
@@ -308,7 +309,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             refreshAllDiagnostics()
             syncEnginesWithState(_config.value)
         } else if (!NoxaEngineService.serviceState.value.isRunning) {
-            // Arka plan motoru kapalıysa uygulama alta alındığında yerel sensörleri durdur
             stopLocalEngines()
         }
     }
@@ -334,6 +334,34 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun runPreFlightCheck() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cfg = _config.value
+            val hw = _hardwareReport.value ?: hardwareInventory.probeHardware().also { _hardwareReport.value = it }
+            val bat = hardwareInventory.readBatteryThermal(
+                cfg.tuning.coldBatteryAlertC,
+                cfg.tuning.hotBatteryAlertC
+            ).also { _localBattery.value = it }
+            val radio = permissionController.readRadioHardwareStatus().also { _radioStatus.value = it }
+            val perms = permissionController.auditPermissionMatrix(cfg.enabledModules).also { _permissionAudit.value = it }
+            val saf = _safSummary.value
+
+            val report = PreFlightRunner.evaluate(
+                config = cfg,
+                hardware = hw,
+                battery = bat,
+                radio = radio,
+                permissions = perms,
+                safSummary = saf
+            )
+            _preFlightReport.value = report
+            emitToast(
+                if (report.readyForField) "Pre-Flight: SAHA HAZIR (${report.passCount} tamam)"
+                else "Pre-Flight: ${report.failCount} kritik eksik bulundu"
+            )
+        }
+    }
+
     private fun refreshAuditSnapshots(cfg: AppConfig) {
         _permissionAudit.value = permissionController.auditPermissionMatrix(cfg.enabledModules)
         _radioStatus.value = permissionController.readRadioHardwareStatus()
@@ -342,8 +370,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             cfg.tuning.hotBatteryAlertC
         )
     }
-
-    // ---- Senaryo Profilleri & Yapılandırma ----
 
     fun selectScenarioProfile(profile: ScenarioProfile) {
         viewModelScope.launch {
@@ -414,8 +440,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Arka Plan Motoru, Master Kill Switch & Hayatta Kalma Testi ----
-
     fun setBackgroundEngineEnabled(enabled: Boolean) {
         viewModelScope.launch {
             if (enabled) {
@@ -469,8 +493,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         NoxaEngineService.cancelSurvivalTest(appContext)
         emitToast("Hayatta kalma testi iptal edildi")
     }
-
-    // ---- Sensör & Telemetri Etkileşimleri ----
 
     fun requestSingleGpsFix() {
         if (!permissionController.isGranted(Manifest.permission.ACCESS_FINE_LOCATION)) {
@@ -612,8 +634,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Fiziksel Ses Tuşu Aksiyonları ----
-
     fun handleVolumeKeyAction(isVolumeUp: Boolean): Boolean {
         val action = if (isVolumeUp) {
             _config.value.tuning.volumeUpAction
@@ -642,8 +662,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-
-    // ---- COMINT: Flaş / Ekran Mors Kodu & Acil MGRS SMS ----
 
     fun startMorseBeacon(rawText: String, loop: Boolean = false, useTorch: Boolean = true) {
         val clean = rawText.trim().uppercase(Locale.US).ifBlank { "SOS" }
@@ -847,8 +865,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrDefault(false)
     }
 
-    // ---- SAF Paket Yönetimi & Yapılandırma İhraç/İthal ----
-
     fun onSafRootSelected(uri: Uri) {
         viewModelScope.launch {
             val persisted = safPackManager.persistTreePermission(uri)
@@ -941,8 +957,6 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         }
         _events.tryEmit(UiOneShotEvent.RequestPermissions(missing, rationale))
     }
-
-    // ---- İç Motor Eşitleme ----
 
     private fun syncEnginesWithState(cfg: AppConfig) {
         if (NoxaEngineService.serviceState.value.isRunning) {
@@ -1058,7 +1072,8 @@ class NoxaViewModel(application: Application) : AndroidViewModel(application) {
         val compassLockDeg: Float?,
         val dimScreen: Boolean,
         val localPins: List<QuickPinRecord>,
-        val exportedJson: String?
+        val exportedJson: String?,
+        val preFlightReport: PreFlightReport?
     )
 
     companion object {
