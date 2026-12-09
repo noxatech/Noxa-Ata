@@ -13,11 +13,12 @@ on:
           - release
           - both
   push:
-    branches:
-      - main
-      - v1
-    tags:
-      - "v*"
+    #branches:
+     # - main
+      #branch_protection_rule:
+        #- v1
+    #tags:
+     # - "v*"
 
 permissions:
   contents: write
